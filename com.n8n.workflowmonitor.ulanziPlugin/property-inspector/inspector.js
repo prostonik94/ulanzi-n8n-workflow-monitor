@@ -3,6 +3,7 @@
 let ACTION_SETTING = {};
 let ready = false;   // don't persist until saved settings have loaded (prevents blanking)
 let filled = false;  // stop re-requesting once the backend's config has arrived
+let guideDone = false;  // collapse the quick-setup guide once we see a fully configured action
 
 const $ = (id) => document.getElementById(id);
 const val = (id) => { const e = $(id); return e ? e.value : ''; };
@@ -27,7 +28,14 @@ const I18N = {
     longName: 'Long name', nm_left: 'Left — clip, static (default)', nm_fit: 'Fit — auto-size to width',
     nm_paginate: 'Paginate — page through', nm_scroll: 'Scroll — marquee',
     titleSize: 'Title size (1–10):', checkEvery: 'Check every (sec)', color: 'Color',
-    save: 'Save settings', checkNow: '↻ Check now', notify: 'Desktop alert on failure'
+    save: 'Save settings', checkNow: '↻ Check now', notify: 'Desktop alert on failure',
+    guideTitle: '🚀 Quick setup — 5 steps',
+    guideStep1: '<b>Base URL</b> — your n8n address, e.g. <code>https://n8n.example.com</code> (no trailing slash).',
+    guideStep2: '<b>API Key</b> — in n8n open <b>Settings → n8n API → Create an API key</b>, then paste it below.',
+    guideStep3: '<b>Workflow ID</b> — open your workflow in n8n; the ID is in the address after <code>/workflow/</code> (e.g. <code>AbCd1234EfGh</code>).',
+    guideStep4: '<b>What to show</b> — choose the <b>Big number</b> (Runs / Errors / Success / Avg), a <b>Period</b>, and a <b>Layout</b>.',
+    guideStep5: '<b>Save</b> — press <b>Save settings</b>. The key starts showing live data; press the key on your Deck to jump to the workflow or its run history.',
+    guideLegend: '<span class="lg"><i class="dotg"></i>healthy</span><span class="lg"><i class="doty"></i>slow / warning</span><span class="lg"><i class="dotr"></i>errors — blinks</span>'
   },
   ru: {
     language: 'Язык', conn: 'Подключение n8n', baseUrl: 'Базовый URL', apiKey: 'API-ключ',
@@ -42,7 +50,14 @@ const I18N = {
     longName: 'Длинное имя', nm_left: 'Left — обрезка, статично (деф)', nm_fit: 'Fit — авто под ширину',
     nm_paginate: 'Paginate — страницами', nm_scroll: 'Scroll — бегущая строка',
     titleSize: 'Размер заголовка (1–10):', checkEvery: 'Проверять каждые (сек)', color: 'Цвет',
-    save: 'Сохранить', checkNow: '↻ Проверить сейчас', notify: 'Уведомление при сбое'
+    save: 'Сохранить', checkNow: '↻ Проверить сейчас', notify: 'Уведомление при сбое',
+    guideTitle: '🚀 Быстрая настройка — 5 шагов',
+    guideStep1: '<b>Базовый URL</b> — адрес вашего n8n, напр. <code>https://n8n.example.com</code> (без слэша в конце).',
+    guideStep2: '<b>API-ключ</b> — в n8n откройте <b>Settings → n8n API → Create an API key</b> и вставьте ключ ниже.',
+    guideStep3: '<b>ID workflow</b> — откройте ваш воркфлоу в n8n; ID стоит в адресе после <code>/workflow/</code> (напр. <code>AbCd1234EfGh</code>).',
+    guideStep4: '<b>Что показывать</b> — выберите <b>Главное число</b> (Runs / Errors / Success / Avg), <b>Период</b> и <b>Вид карточки</b>.',
+    guideStep5: '<b>Сохранить</b> — нажмите <b>Сохранить</b>. Клавиша начнёт показывать данные; нажатие на клавишу на деке откроет воркфлоу или историю запусков.',
+    guideLegend: '<span class="lg"><i class="dotg"></i>всё ок</span><span class="lg"><i class="doty"></i>медленно / внимание</span><span class="lg"><i class="dotr"></i>ошибки — мигает</span>'
   },
   es: {
     language: 'Idioma', conn: 'Conexión n8n', baseUrl: 'URL base', apiKey: 'Clave API',
@@ -381,6 +396,7 @@ function applyLang(lang) {
   LANG = I18N[lang] ? lang : 'en';
   const d = I18N[LANG], en = I18N.en;
   document.querySelectorAll('[data-i18n]').forEach(el => { const k = el.getAttribute('data-i18n'); const t = d[k] != null ? d[k] : en[k]; if (t != null) el.textContent = t; });
+  document.querySelectorAll('[data-i18n-html]').forEach(el => { const k = el.getAttribute('data-i18n-html'); const t = d[k] != null ? d[k] : en[k]; if (t != null) el.innerHTML = t; });   // rich (bold/code) tutorial strings
   document.documentElement.setAttribute('dir', RTL[LANG] ? 'rtl' : 'ltr');
   const ls = document.getElementById('lang'); if (ls) ls.value = LANG;
 }
@@ -498,6 +514,7 @@ function applySettings(p) {
   if (p.textScale != null && /^([1-9]|10)$/.test(String(p.textScale))) { setVal('textScale', p.textScale); const tv = $('tsVal'); if (tv) tv.textContent = p.textScale; }
   if (p.titleScale != null && /^([1-9]|10)$/.test(String(p.titleScale))) { setVal('titleScale', p.titleScale); const tv = $('tsValTitle'); if (tv) tv.textContent = p.titleScale; }
   if (p.lang) applyLang(p.lang);
+  if (!guideDone) { const g = $('guide'); if (g && val('n8nUrl') && val('apiKey') && val('workflowId')) { g.open = false; guideDone = true; } }   // already set up → collapse the guide (once)
   if (p.apiKey) filled = true;   // got the real config → stop re-requesting
   ready = true;   // saved settings are in the form now → safe to persist edits
 }
