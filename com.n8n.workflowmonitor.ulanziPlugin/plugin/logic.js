@@ -54,11 +54,12 @@ export function applyConfig(config, p) {
   if (p.notify != null) config.notify = (p.notify === true || p.notify === 'true' || p.notify === 1 || p.notify === '1');
   return `${config.workflowId}|${config.n8nUrl}|${config.apiKey}` !== idBefore;
 }
-export function freshState() { return { name: '—', runs: null, errors: 0, successPct: null, avgMs: null, lastMs: null, history: [], capped: false, status: 'checking', _nameLoaded: false }; }
+export function freshState() { return { name: '—', runs: null, errors: 0, successPct: null, avgMs: null, lastMs: null, history: [], capped: false, status: 'checking', _nameLoaded: false, failCount: 0, stale: false, authErr: false }; }
 
 // ── data ─────────────────────────────────────────────────────────────────────────
 export async function computeStats(config, prev) {
   const s = { ...prev };
+  s.authErr = false;
   if (!config.workflowId || !config.apiKey) { s.status = 'checking'; s.name = 'set workflow…'; return s; }
   try {
     if (!s._nameLoaded) { try { const wf = await n8nFetch(config.n8nUrl, config.apiKey, `/workflows/${config.workflowId}`); s.name = wf.name || config.workflowId.slice(0, 10); s._nameLoaded = true; } catch (e) {} }
@@ -79,7 +80,25 @@ export async function computeStats(config, prev) {
     if (s.errors >= config.critErrors) s.status = 'down';
     else if (s.errors >= config.warnErrors || (s.lastMs != null && s.lastMs > config.warnMs)) s.status = 'slow';
     else s.status = 'up';
-  } catch (e) { s.status = 'down'; if (!s._nameLoaded) s.name = 'API ERROR'; }
+    s.failCount = 0; s.stale = false;
+  } catch (e) {
+    // v1.1.1: distinguish an expired/invalid key (401/403) from a transient blip, and don't blink on a cold-start hiccup
+    const authErr = /HTTP 40[13]\b/.test(String((e && e.message) || ''));
+    s.failCount = (prev.failCount || 0) + 1;
+    const hadData = prev.runs != null;
+    if (authErr) {
+      // dead / expired key → say so plainly (steady red "KEY EXPIRED"); 1-cycle grace only on a brand-new cold start
+      if (!hadData && s.failCount < 2) { s.status = 'checking'; s.stale = true; }
+      else { s.status = 'down'; s.name = 'KEY EXPIRED'; s._nameLoaded = false; s.authErr = true; s.stale = true; }
+    } else if (hadData && s.failCount < 3) {
+      // transient blip (network / 5xx / timeout) with recent data → keep the last-good numbers, no blink
+      s.stale = true; s.status = (prev.status && prev.status !== 'checking' && prev.status !== 'down') ? prev.status : 'up';
+    } else if (!hadData && s.failCount < 3) {
+      s.status = 'checking'; s.stale = true;   // cold-start transient → calm "checking…", not a red error
+    } else {
+      s.status = 'down'; if (!s._nameLoaded) s.name = 'API ERROR'; s.stale = true;
+    }
+  }
   return s;
 }
 
@@ -87,7 +106,7 @@ export async function computeStats(config, prev) {
 function view(o) {
   const t = THEMES[o.theme] || THEMES.midnight;
   const sc = o.status === 'down' ? t.down : o.status === 'slow' ? t.slow : o.status === 'up' ? t.up : t.muted;
-  const flash = o.status === 'down' && o.blinkOn;
+  const flash = o.status === 'down' && o.blinkOn && !o.authErr;   // an expired key shows steady red "KEY EXPIRED", not an endless blink
   const af = o.animFrame || 0;
   const period = o.period || '24h', metric = o.metric || 'runs';
   let hero, sub;
@@ -99,7 +118,7 @@ function view(o) {
   return {
     t, sc, flash, af, status: o.status, anim: o.status === 'up' || o.status === 'slow',
     slowPulse: o.status === 'slow' ? (0.65 + 0.35 * ((Math.sin(af * 0.25) + 1) / 2)) : 1,
-    statusText: o.status === 'down' ? 'ERR' : o.status === 'slow' ? 'WARN' : o.status === 'up' ? 'OK' : 'CHECK',
+    statusText: o.authErr ? 'KEY' : o.status === 'down' ? 'ERR' : o.status === 'slow' ? 'WARN' : o.status === 'up' ? 'OK' : 'CHECK',
     bg: flash ? t.down : t.bg, fg: flash ? t.bg : t.text, accent: flash ? t.bg : sc, muted: flash ? t.bg : t.muted,
     name: esc(o.name || '—'), hero, sub, period, metric,
     runs: o.runs || 0, errors: o.errors || 0, successPct: o.successPct, history: o.history || [],

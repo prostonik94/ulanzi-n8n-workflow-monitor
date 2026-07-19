@@ -1,6 +1,6 @@
 {
   "name": "ulanzi-n8n-workflow-monitor",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Monitor any n8n workflow on your Ulanzi Deck — live runs, errors, success rate and average duration with 16 layouts, 10 themes, 24 languages, traffic-light status, blink-on-error and desktop alerts.",
   "type": "module",
   "keywords": [
